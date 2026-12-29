@@ -1,5 +1,7 @@
 # Pro Dashboard for GT7 1.0
 
+*This dashboard was created with Claude Code (Opus 5.6).*
+
 A free dashboard for Gran Turismo 7 that runs in SimHub on a wide second screen (2560 x 720). It keeps your personal best for every car and track, shows a live delta from the first lap on, and learns the best shift point of each car while you drive.
 
 It comes as a dashboard plus a small SimHub plugin. English or German, metric or imperial units.
