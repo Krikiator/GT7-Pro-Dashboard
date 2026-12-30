@@ -1,4 +1,4 @@
-﻿// Best rpm for every upshift, learned while driving at full throttle.
+// Best rpm for every upshift, learned while driving at full throttle.
 // No SimHub dependency, so it can be tested on its own.
 using System;
 using System.Collections.Generic;
@@ -30,6 +30,7 @@ public class ShiftPoint
     public class Curve
     {
         public List<double[]> Cells = new List<double[]>();     // gear, bin, weight, power per kg, speed^3
+        public double Peak;                                     // highest rpm reached at full throttle
     }
     public class CarFile
     {
@@ -41,6 +42,7 @@ public class ShiftPoint
         public readonly double[] Target = new double[Gears]; public readonly int[] Percent = new int[Gears];
         public double[] Power = new double[Bins];       // smoothed, 0 = unknown
         public double Level = 1; public bool Fresh = true;
+        public double Peak, Above; public int Over;
     }
 
     readonly string dir; readonly bool inBackground; readonly object gate = new object();
@@ -93,6 +95,7 @@ public class ShiftPoint
             Gearbox(s);
             if (s.Gear != gear) { gear = s.Gear; sinceShift = s.Packet; }
             if (!Usable(s)) { filled = 0; ring[0] = s; return; }
+            if (s.Gear > 1) Highest(Now, s.Rpm);
             if (filled > 0 && s.Rpm < ring[filled - 1].Rpm - 30) filled = 0;        // rev limiter
             if (filled > Window) { Array.Copy(ring, 1, ring, 0, Window); filled = Window; }
             ring[filled++] = s;
@@ -126,6 +129,14 @@ public class ShiftPoint
         bool fits = Math.Abs(k / factor - 1) < 0.04;
         factor += (k - factor) * (fits ? 0.02 : 0.005);
         return fits && s.Gas >= 99 && s.Brake < 1 && !s.Assist && Math.Abs(s.Yaw) * s.Speed < 3.5 && s.Rpm > 1000 && s.Rpm < (Bins - 1) * BinRpm;
+    }
+
+    /// <summary>A few samples above the old value move it up, a single odd one does not.</summary>
+    static void Highest(Table T, double rpm)
+    {
+        if (rpm <= T.Peak) return;
+        T.Above = T.Over == 0 ? rpm : Math.Min(T.Above, rpm);
+        if (++T.Over >= 6) { T.Peak = T.Above; T.Over = 0; }
     }
 
     void Learn()
@@ -185,6 +196,9 @@ public class ShiftPoint
 
         int high = Bins - 1; while (high > 0 && P[high] <= 0) high--;
         double highest = (high + 0.5) * BinRpm;
+        int samples; double reach = Reach(T, out samples), top0 = Math.Max(highest, T.Peak);
+        // Up to the reported limit, or often up to the same rpm a little below: the engine may not go further
+        bool seenTop = top0 >= limit * SeenTop || top0 >= limit * 0.9 && samples >= 100;
         for (int g = 1; g < top; g++)
         {
             double drop = ratios[g] / ratios[g - 1], sum = 0, best = 0, bestAt = 0; bool any = false;
@@ -200,16 +214,29 @@ public class ShiftPoint
                 sum += (now - next) / now;
                 if (sum > best) { best = sum; bestAt = r; }
             }
-            bool seenTop = highest >= limit * SeenTop;
             // Clearly past the best point: 200 rpm more were driven and the next gear pushed harder there
             bool past = end - bestAt >= 200 && best - sum > 0.04;
-            double t = 0;
+            double t = 0; bool atEnd = false;
             // The next gear must have been measured at the rpm it would start with
-            if (any && lowest > 0 && lowest < bestAt * drop * 1.03 && (seenTop || past)) t = seenTop && end - bestAt < 100 ? limit : bestAt;
+            if (any && lowest > 0 && lowest < bestAt * drop * 1.03 && (seenTop || past)) { atEnd = seenTop && end - bestAt < 100; t = atEnd ? reach : bestAt; }
             if (t <= 0) { T.Target[g] = 0; continue; }
             T.Percent[g] = 100;
-            if (T.Target[g] <= 0 || Math.Abs(t - T.Target[g]) > 60) T.Target[g] = t;       // calm display
+            if (T.Target[g] <= 0 || Math.Abs(t - T.Target[g]) > 60 || atEnd && t > T.Target[g] + 10) T.Target[g] = t;       // calm display
         }
+    }
+
+    /// <summary>
+    /// Highest rpm to ask for when the engine pulls to the very end. GT7 can report a limit the engine never gets to
+    /// (McLaren 650S GT3: 8000 reported, about 7750 real), so only rpm that were really driven count. Rises with the driving.
+    /// </summary>
+    double Reach(Table T, out int samples)
+    {
+        double seen = 0; int n = Bins - 1;
+        for (; n > 0; n--) { for (int g = 1; g <= top; g++) seen += Trust(T, g, n); if (seen >= 10) break; }
+        for (int k = n - 1; k >= 0 && k >= n - 2; k--) for (int g = 1; g <= top; g++) seen += Trust(T, g, k);
+        samples = (int)seen;
+        double r = Math.Max(n * BinRpm, T.Peak - 40);
+        return r >= limit - 50 ? limit : r;
     }
 
     /// <summary>Closes gaps with a straight line, below the lowest measured rpm the torque counts as constant. Returns that rpm.</summary>
@@ -279,13 +306,14 @@ public class ShiftPoint
             if (x == null || x.Length < 5) continue;
             int g = (int)x[0], n = (int)x[1];
             if (g < 1 || g >= Gears || n < 0 || n >= Bins || !(x[2] > 0)) continue;
+            T.Peak = c.Peak;
             T.W[g, n] = Math.Min(MostWeight, x[2]); T.P[g, n] = x[3]; T.V[g, n] = x[4];
         }
     }
 
     static Curve Pack(Table T)
     {
-        var c = new Curve();
+        var c = new Curve { Peak = Math.Round(T.Peak) };
         for (int g = 1; g < Gears; g++) for (int n = 0; n < Bins; n++)
             if (T.W[g, n] > 0) c.Cells.Add(new[] { g, n, Math.Round(T.W[g, n], 1), Math.Round(T.P[g, n], 2), Math.Round(T.V[g, n]) });
         return c;

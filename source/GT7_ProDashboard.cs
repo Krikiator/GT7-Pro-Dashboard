@@ -6,7 +6,7 @@ using GameReaderCommon;
 using SimHub.Plugins;
 
 [assembly: AssemblyTitle("GT7 Pro Dashboard")]
-[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.0.1.0")]
 
 /// <summary>Feeds LapEngine from SimHub and publishes the result as GT7_ProDashboard.* properties.</summary>
 [PluginName("GT7 Pro Dashboard")]
