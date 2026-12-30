@@ -6,7 +6,7 @@ using GameReaderCommon;
 using SimHub.Plugins;
 
 [assembly: AssemblyTitle("GT7 Pro Dashboard")]
-[assembly: AssemblyVersion("1.0.1.0")]
+[assembly: AssemblyVersion("1.0.4.0")]
 
 /// <summary>Feeds LapEngine from SimHub and publishes the result as GT7_ProDashboard.* properties.</summary>
 [PluginName("GT7 Pro Dashboard")]
@@ -222,6 +222,7 @@ public class GT7_ProDashboard : IPlugin, IDataPlugin
                 Limit = max > 1000 ? max : d.MaxRpm, Assist = (flags & 3072) != 0, Ratios = ratios
             });
         }
+        double real = shift.RealLimit; if (real > 0) max = real;     // GT7 can report more than the engine does
         rev.Update(now, d.Rpms, min, max, alert && !data.GamePaused, d.MaxRpm, shift.Target, shift.Due(d.Rpms) && !data.GamePaused);
         text.TrackClock = DashText.Clock(rawDay == null ? 0 : Convert.ToDouble(rawDay.GetValue(raw)) / 1000);
         advice.Update(now, d.CarId, gear, d.SpeedKmh, d.Rpms, ratios, min > 1000 && min < max ? min : rev.Limit * 0.93, shift.TargetOf);

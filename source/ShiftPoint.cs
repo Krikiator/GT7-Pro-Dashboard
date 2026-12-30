@@ -25,12 +25,13 @@ public class ShiftPoint
 {
     const int BinRpm = 100, Bins = 220, Gears = 12, Window = 8;
     const double SeenTop = 0.96;      // up to here the curve must be measured
-    const double Reaction = 0.12, MostWeight = 200, Drag0 = 0.0004, Roll = 0.15;
+    const double Reaction = 0.12, EndReaction = 0.45, EndGap = 80, MostWeight = 200, Drag0 = 0.0004, Roll = 0.15;
 
     public class Curve
     {
         public List<double[]> Cells = new List<double[]>();     // gear, bin, weight, power per kg, speed^3
         public double Peak;                                     // highest rpm reached at full throttle
+        public int Hits;                                        // signs that this is the rev limiter, 6 = certain
     }
     public class CarFile
     {
@@ -42,14 +43,14 @@ public class ShiftPoint
         public readonly double[] Target = new double[Gears]; public readonly int[] Percent = new int[Gears];
         public double[] Power = new double[Bins];       // smoothed, 0 = unknown
         public double Level = 1; public bool Fresh = true;
-        public double Peak, Above; public int Over;
+        public double Peak, Above, Base; public int Over, Hits; public readonly bool[] AtEnd = new bool[Gears]; public readonly double[] Climb = new double[Gears], Timed = new double[Gears];
     }
 
     readonly string dir; readonly bool inBackground; readonly object gate = new object();
     readonly DriveSample[] ring = new DriveSample[Window + 1];
     Table normal = new Table(), withBop = new Table();
     string car; float[] ratios; int top, filled, last, sinceShift, gear, fresh;
-    double factor, limit, rise, gas; bool bop, dirty; int savedAt;
+    double factor, limit, rise, gas; bool bop, dirty; int savedAt, heldFrom = -1, lit; double heldRpm; int climbFrom; double climbRpm;
     public Action<string> Log = m => { };
 
     public ShiftPoint(string dir, bool inBackground) { this.dir = dir; this.inBackground = inBackground; }
@@ -67,8 +68,15 @@ public class ShiftPoint
     /// <summary>Lamp on: a little early, so that the shift itself happens at the best rpm.</summary>
     public bool Due(double rpm)
     {
-        double t = Target;
-        return t > 0 && gas > 50 && rpm >= t - Math.Max(0, Math.Min(400, rise * Reaction));
+        double t = Target, up = rise; bool end;
+        // How fast the rpm climb comes from earlier shifts in this gear: bumps and wheelspin made the flash uneven in the low gears
+        lock (gate) { end = gear >= 1 && gear < top && Now.AtEnd[gear] && Certain(Now); if (gear >= 1 && gear < top && Now.Climb[gear] > 0) up = Now.Climb[gear]; }
+        // Too late means the rev limiter there, a little early costs next to nothing: time to see the flash and to react
+        double from = t - Math.Max(0, Math.Min(end ? 700 : 400, up * (end ? EndReaction : Reaction)));
+        // Once on it stays on until the shift, a lifted throttle or clearly falling rpm
+        bool on = t > 0 && gas > 50 && (rpm >= from || lit == gear && rpm >= from - 200);
+        lit = on ? gear : 0;
+        return on;
     }
 
     public void ToggleBop()
@@ -76,7 +84,7 @@ public class ShiftPoint
         lock (gate)
         {
             if (car == null) return;
-            bop = !bop; filled = 0; dirty = true;
+            bop = !bop; filled = 0; heldFrom = -1; dirty = true;
             Solve(); Save();
         }
     }
@@ -93,7 +101,9 @@ public class ShiftPoint
             if (filled > 0 && s.Gear == gear) rise += ((s.Rpm - ring[filled - 1].Rpm) / step * 60 - rise) * 0.15; else rise = 0;
             last = s.Packet; gas = s.Gas;
             Gearbox(s);
-            if (s.Gear != gear) { gear = s.Gear; sinceShift = s.Packet; }
+            if (s.Gear != gear) { gear = s.Gear; sinceShift = s.Packet; heldFrom = -1; climbFrom = 0; }
+            Limiter(s);
+            Climbing(s);
             if (!Usable(s)) { filled = 0; ring[0] = s; return; }
             if (s.Gear > 1) Highest(Now, s.Rpm);
             if (filled > 0 && s.Rpm < ring[filled - 1].Rpm - 30) filled = 0;        // rev limiter
@@ -136,8 +146,48 @@ public class ShiftPoint
     {
         if (rpm <= T.Peak) return;
         T.Above = T.Over == 0 ? rpm : Math.Min(T.Above, rpm);
-        if (++T.Over >= 6) { T.Peak = T.Above; T.Over = 0; }
+        if (++T.Over >= 6) { T.Peak = T.Above; T.Over = 0; if (T.Peak > T.Base + 30) { T.Hits = 0; T.Base = T.Peak; } }
     }
+
+    /// <summary>
+    /// The real rev limiter: gear after gear ends at the same highest rpm (1 sign each), or the rpm stay there at full throttle
+    /// for a third of a second (3 signs). Before the end is certain the driver is asked to rev a little higher.
+    /// </summary>
+    void Limiter(DriveSample s)
+    {
+        var T = Now;
+        if (s.Gear < 1 || s.Gear >= top || s.Gas < 99 || s.Brake >= 1 || s.Assist || s.Packet - sinceShift < 20) { heldFrom = -1; return; }
+        if (T.Peak <= 0 || s.Rpm < T.Peak - 60) return;
+        if (heldFrom == -1) { heldFrom = s.Packet; heldRpm = s.Rpm; Sign(T, 1); return; }
+        if (heldFrom < 0 || s.Packet - heldFrom < 20 || s.Rpm - heldRpm > (s.Packet - heldFrom) * 0.75) return;
+        heldFrom = -2;      // once per gear
+        Sign(T, 3);
+    }
+
+    /// <summary>Times how fast the rpm really climb shortly before the shift, wheelspin and hills included.</summary>
+    void Climbing(DriveSample s)
+    {
+        double t = At(s.Gear);
+        if (t <= 0 || s.Gas < 99 || s.Packet - sinceShift < 12 || s.Rpm < t - 550) { climbFrom = 0; return; }
+        if (climbFrom == 0) { climbFrom = s.Rpm < t - 350 ? s.Packet : -1; climbRpm = s.Rpm; return; }
+        if (climbFrom < 0 || s.Rpm < t - 150 || s.Packet <= climbFrom) return;
+        double up = (s.Rpm - climbRpm) * 60 / (s.Packet - climbFrom); climbFrom = -1;
+        var T = Now; double old = T.Timed[s.Gear] > 0 ? T.Timed[s.Gear] : T.Climb[s.Gear];
+        if (old > 0) up = Math.Max(old * 0.5, Math.Min(old * 1.5, up));      // one odd run counts little
+        T.Timed[s.Gear] = T.Climb[s.Gear] = old > 0 ? old + (up - old) * 0.25 : up;
+    }
+
+    void Sign(Table T, int n)
+    {
+        if (T.Hits >= 6) return;
+        T.Hits += n; dirty = true;
+        if (T.Hits >= 6) Solve();
+    }
+
+    /// <summary>The end of the rev range is known: reported limit reached or limiter felt.</summary>
+    bool Certain(Table T) { return T.Hits >= 6 || T.Peak >= limit - 50; }
+    /// <summary>Real limiter below the reported limit, 0 = none known.</summary>
+    public double RealLimit { get { lock (gate) return Now.Hits >= 6 && Now.Peak > 0 && Now.Peak < limit ? Now.Peak : 0; } }
 
     void Learn()
     {
@@ -218,11 +268,26 @@ public class ShiftPoint
             bool past = end - bestAt >= 200 && best - sum > 0.04;
             double t = 0; bool atEnd = false;
             // The next gear must have been measured at the rpm it would start with
-            if (any && lowest > 0 && lowest < bestAt * drop * 1.03 && (seenTop || past)) { atEnd = seenTop && end - bestAt < 100; t = atEnd ? reach : bestAt; }
+            if (any && lowest > 0 && lowest < bestAt * drop * 1.03 && (seenTop || past)) { atEnd = seenTop && end - bestAt < 100; t = !atEnd ? bestAt : Certain(T) ? reach - EndGap : reach; }
+            T.Climb[g] = T.Timed[g] > 0 ? T.Timed[g] : ClimbAt(T, g, t);
+            bool turned = T.AtEnd[g] != atEnd; T.AtEnd[g] = atEnd;
             if (t <= 0) { T.Target[g] = 0; continue; }
             T.Percent[g] = 100;
-            if (T.Target[g] <= 0 || Math.Abs(t - T.Target[g]) > 60 || atEnd && t > T.Target[g] + 10) T.Target[g] = t;       // calm display
+            if (T.Target[g] <= 0 || Math.Abs(t - T.Target[g]) > 60 || turned || atEnd && Math.Abs(t - T.Target[g]) > 10) T.Target[g] = t;       // calm display
         }
+    }
+
+    /// <summary>Usual gain of rpm per second shortly before the shift, 0 = not enough measured.</summary>
+    static double ClimbAt(Table T, int g, double rpm)
+    {
+        double w = 0, sum = 0;
+        for (int n = Math.Max(1, (int)(rpm / BinRpm) - 5); rpm > 0 && n <= (int)(rpm / BinRpm) && n < Bins; n++)
+        {
+            if (T.W[g, n] < 2 || T.V[g, n] <= 0) continue;
+            double v = Math.Pow(T.V[g, n], 1 / 3.0), q = Math.Min(30, T.W[g, n]);
+            sum += q * (T.P[g, n] / v - Roll) * (n + 0.5) * BinRpm / v; w += q;
+        }
+        return w < 10 ? 0 : Math.Max(0, sum / w);
     }
 
     /// <summary>
@@ -286,7 +351,7 @@ public class ShiftPoint
 
     void Load(string id)
     {
-        car = id; normal = new Table(); withBop = new Table(); bop = false; ratios = null; top = 0; limit = 0; factor = 0; filled = 0; gear = 0; fresh = 0; dirty = false;
+        car = id; normal = new Table(); withBop = new Table(); bop = false; ratios = null; top = 0; limit = 0; factor = 0; filled = 0; gear = 0; fresh = 0; dirty = false; heldFrom = -1;
         try
         {
             string f = FileOf(id);
@@ -306,14 +371,14 @@ public class ShiftPoint
             if (x == null || x.Length < 5) continue;
             int g = (int)x[0], n = (int)x[1];
             if (g < 1 || g >= Gears || n < 0 || n >= Bins || !(x[2] > 0)) continue;
-            T.Peak = c.Peak;
+            T.Peak = T.Base = c.Peak; T.Hits = c.Hits;
             T.W[g, n] = Math.Min(MostWeight, x[2]); T.P[g, n] = x[3]; T.V[g, n] = x[4];
         }
     }
 
     static Curve Pack(Table T)
     {
-        var c = new Curve { Peak = Math.Round(T.Peak) };
+        var c = new Curve { Peak = Math.Round(T.Peak), Hits = T.Hits };
         for (int g = 1; g < Gears; g++) for (int n = 0; n < Bins; n++)
             if (T.W[g, n] > 0) c.Cells.Add(new[] { g, n, Math.Round(T.W[g, n], 1), Math.Round(T.P[g, n], 2), Math.Round(T.V[g, n]) });
         return c;

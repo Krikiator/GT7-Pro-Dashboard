@@ -15,7 +15,7 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("GT7 Pro Dashboard Setup")]
 [assembly: AssemblyProduct("GT7 Pro Dashboard")]
-[assembly: AssemblyVersion("1.0.1.0")]
+[assembly: AssemblyVersion("1.0.4.0")]
 
 static class Installer
 {
@@ -100,7 +100,7 @@ class SetupForm : Form
 
     public SetupForm(string language, string units, string dir)
     {
-        Text = "GT7 Pro Dashboard 1.0.1"; Font = new Font("Segoe UI", 10f); BackColor = Back; ForeColor = White;
+        Text = "GT7 Pro Dashboard 1.0.4"; Font = new Font("Segoe UI", 10f); BackColor = Back; ForeColor = White;
         AutoScaleMode = AutoScaleMode.None;      // positions are scaled by S, fonts by Windows
         ClientSize = new Size(S(560), S(470)); FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false; StartPosition = FormStartPosition.CenterScreen;
         try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
