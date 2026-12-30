@@ -1,4 +1,4 @@
-# Pro Dashboard for GT7 1.0.1
+# Pro Dashboard for GT7 1.0.4
 
 *This dashboard was created with Claude Code (Opus 5.6).*
 
@@ -78,7 +78,7 @@ Somebody else wants to drive? Tap the gear twice. A red **G** appears at the bot
 
 ### Shift flash
 
-A blue frame, the rev band and the gear field flash when it is time to shift. Until the shift point of a car is known, the flash follows GT7's own shift light and the field shows "Learning" with a percentage.
+A blue frame, the rev band and the gear field flash when it is time to shift. The flash starts before the shift point, so that you have time to react: about 0.45 seconds earlier for cars that are best revved to the end, 0.12 seconds for the others. The plugin times how fast each gear revs up for this. Until the shift point of a car is known, the flash follows GT7's own shift light and the field shows "Learning" with a percentage.
 
 ### BoP button
 
@@ -147,7 +147,7 @@ Shifting up pays off as soon as the next gear pushes harder at the same speed. W
 
 It does not matter whether slipstream or the fuel map move the whole curve up or down, because only its shape counts.
 
-If the engine pulls right to the end, the plugin asks at most for rpm your car has really reached at full throttle, because GT7 can report a limit above the real rev limiter. The value rises when you rev higher.
+If the engine pulls right to the end, the plugin asks at most for rpm your car has really reached at full throttle, because GT7 can report a limit above the real rev limiter. The value rises when you rev higher. Once several gears have ended at the same highest rpm, the plugin takes that as the real rev limiter and keeps the shift point about 100 rpm below it.
 
 **An example from a real drive:** in a Dodge Viper SRT GT3-R with BoP the best shift point was about 6,550 to 6,600 rpm, although the engine revs to about 7,000. At 6,900 rpm the next gear already pushed 22 to 24 % harder. A Mercedes-AMG GT3 on the same evening was best taken to the limiter for the shifts into 3rd and 4th gear.
 
@@ -198,6 +198,7 @@ Everything is stored on your PC in **SimHub\PluginsData\GT7_ProDashboard**:
 
 ## Changes
 
+- **1.0.4**: The shift flash comes earlier and more evenly. In 1.0.1 it could come only when the engine was already at the rev limiter, most of all in 2nd gear. The plugin now finds the real limiter of each car by itself and keeps a distance from it. Once the flash is on, it stays on until you shift or lift.
 - **1.0.1**: Fixed a shift point the engine never reaches. For example, the McLaren 650S GT3 showed 8,000 rpm, but only revs to about 7,750, so the shift flash never came. Cars that reach their limiter well below the limit reported by GT7 no longer stay on "Learning".
 - **1.0**: First public release.
 
