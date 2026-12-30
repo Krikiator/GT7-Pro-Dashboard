@@ -1,4 +1,4 @@
-# Pro Dashboard for GT7 1.0
+# Pro Dashboard for GT7 1.0.1
 
 *This dashboard was created with Claude Code (Opus 5.6).*
 
@@ -147,6 +147,8 @@ Shifting up pays off as soon as the next gear pushes harder at the same speed. W
 
 It does not matter whether slipstream or the fuel map move the whole curve up or down, because only its shape counts.
 
+If the engine pulls right to the end, the plugin asks at most for rpm your car has really reached at full throttle, because GT7 can report a limit above the real rev limiter. The value rises when you rev higher.
+
 **An example from a real drive:** in a Dodge Viper SRT GT3-R with BoP the best shift point was about 6,550 to 6,600 rpm, although the engine revs to about 7,000. At 6,900 rpm the next gear already pushed 22 to 24 % harder. A Mercedes-AMG GT3 on the same evening was best taken to the limiter for the shifts into 3rd and 4th gear.
 
 To teach it a car quickly, use full throttle on straights and rev close to the limiter a few times in several gears. In our drives the first shift points appeared after 3 to 6 minutes. First gear takes longest or stays open. After engine tuning, delete the file of that car in the folder ShiftPoints.
@@ -193,6 +195,11 @@ Everything is stored on your PC in **SimHub\PluginsData\GT7_ProDashboard**:
 - Shift points have been checked with recorded data of three Gr.3 cars so far. Cars with a single gear have none.
 - Tested with one SimHub installation only, at about 60 updates per second. With a much lower update rate the shift points cannot be learned and short wheelspin may be missed.
 - Imperial units and the English version are tested with sample data, but have seen less real driving than the German metric version.
+
+## Changes
+
+- **1.0.1**: Fixed a shift point the engine never reaches. For example, the McLaren 650S GT3 showed 8,000 rpm, but only revs to about 7,750, so the shift flash never came. Cars that reach their limiter well below the limit reported by GT7 no longer stay on "Learning".
+- **1.0**: First public release.
 
 ## Uninstall
 
